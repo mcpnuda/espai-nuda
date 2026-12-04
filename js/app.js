@@ -26,7 +26,11 @@ const PRO_TABS = [
 
 function useStore() {
   const [, force] = useState(0);
-  useEffect(() => subscribe(() => force(n => n + 1)), []);
+  useEffect(() => {
+    const unsubscribe = subscribe(() => force(n => n + 1));
+    force(n => n + 1); // per si l'estat ha canviat abans d'escoltar (si carrega molt de pressa)
+    return unsubscribe;
+  }, []);
   return [getState(), getSession()];
 }
 
