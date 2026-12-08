@@ -6,7 +6,7 @@ import { ErrorScreen, Loading, Login, NoAccess, PasswordModal } from './views/lo
 import { Reserves } from './views/reserves.js';
 import { MevesReserves } from './views/meves.js';
 import { Cobraments } from './views/cobraments.js';
-import { Sessions } from './views/sessions.js';
+import { Ingressos } from './views/ingressos.js';
 import { Finances } from './views/finances.js';
 import { Professionals } from './views/professionals.js';
 import { Config } from './views/config.js';
@@ -14,7 +14,7 @@ import { Config } from './views/config.js';
 const ADMIN_TABS = [
   ['reserves', 'Reserves'],
   ['cobraments', 'Cobraments'],
-  ['sessions', 'Les meves sessions'],
+  ['ingressos', 'Els meus ingressos'],
   ['finances', 'Finances'],
   ['professionals', 'Professionals'],
   ['config', 'Configuració'],
@@ -111,7 +111,7 @@ function Tool({ state, session }) {
     </nav>
     ${state.settings.isExample && !pro && html`
       <div class="banner">
-        Estàs veient <strong>dades d'exemple</strong>: la Mar amb unes quantes hores soltes i quatre sessions teves.
+        Estàs veient <strong>dades d'exemple</strong>: la Mar amb unes quantes hores soltes i els teus ingressos de novembre.
         Prova-ho tot sense por; a <a href="#/config">Configuració → Dades</a> pots començar de zero quan vulguis.
       </div>`}
     ${MODE === 'demo' && pro && html`<div class="banner banner-pro">Mode de prova: així ho veurà ${pro.name}. A la versió real, cada professional entra amb el seu usuari i contrasenya.</div>`}
@@ -121,7 +121,7 @@ function Tool({ state, session }) {
       ${current === 'reserves' && html`<${Reserves} state=${state} pro=${pro} key=${pro ? pro.id : 'admin'} />`}
       ${current === 'meves' && pro && html`<${MevesReserves} state=${state} pro=${pro} />`}
       ${current === 'cobraments' && html`<${Cobraments} state=${state} />`}
-      ${current === 'sessions' && html`<${Sessions} state=${state} />`}
+      ${current === 'ingressos' && html`<${Ingressos} state=${state} />`}
       ${current === 'finances' && html`<${Finances} state=${state} />`}
       ${current === 'professionals' && html`<${Professionals} state=${state} />`}
       ${current === 'config' && html`<${Config} state=${state} />`}

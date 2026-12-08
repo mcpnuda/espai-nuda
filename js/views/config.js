@@ -1,8 +1,8 @@
-// Configuració: centre, horaris, regles, tarifes, lloguer, despeses previstes, festius i dades.
+// Configuració: centre, horaris, sales, regles, tarifes, lloguer, despeses previstes, festius, avisos i dades.
 import { html, useRef, useState } from '../lib.js';
-import { MODE, exportJSON, replaceAll, resetToExample, startClean, update } from '../store.js';
+import { MODE, errorText, exportJSON, replaceAll, resetToExample, sendTestNotice, startClean, update } from '../store.js';
 import {
-  FREQS, WEEKDAYS, addDays, autoHolidays, eur, fmtDate, monthName, monthlyEquivalent, netOf, roomById,
+  FREQS, WEEKDAYS, addDays, autoHolidays, eur, fmtDate, isOwnRoom, monthName, monthlyEquivalent, netOf, roomById, sizeLabel,
   todayISO, uid, maxISO, sum, weekday,
 } from '../domain.js';
 import { ConfirmButton, Field, MoneyInput, Notice, toast } from '../ui.js';
@@ -54,30 +54,36 @@ export function Config({ state }) {
         </div>
       </div>
 
+      <${RoomsCard} state=${state} />
+
       <div class="card">
         <h2 class="card-title">Normes de reserva</h2>
         <div class="form-grid">
           <${Field} label="Antelació mínima per reservar (hores)"><input type="number" min="0" value=${s.minNoticeHours} onInput=${e => setS({ minNoticeHours: Number(e.target.value) || 0 })} /><//>
           <${Field} label="Es pot cancel·lar fins a (hores abans)"><input type="number" min="0" value=${s.cancelHours} onInput=${e => setS({ cancelHours: Number(e.target.value) || 0 })} /><//>
-          <${Field} label="Cal pagar com a mínim (hores abans)"><input type="number" min="0" value=${s.payHours} onInput=${e => setS({ payHours: Number(e.target.value) || 0 })} /><//>
         </div>
+        <${Field} label="Com s'han de pagar les reserves" hint="Les reserves es paguen en el moment de fer-les. Això ho veuen les professionals quan reserven (només les que tenen usuari; no és públic).">
+          <textarea rows="2" value=${s.payInfo} placeholder="Per exemple: Bizum al 600 000 000 o transferència a ES00 0000 0000 0000 0000 0000. Al concepte, el teu nom i el dia."
+            onInput=${e => setS({ payInfo: e.target.value })}></textarea>
+        <//>
         <label class="check"><input type="checkbox" checked=${s.allow90} onChange=${e => setS({ allow90: e.target.checked })} />
           Permetre reserves d'1 h 30 (teràpia de parella)</label>
         <label class="check"><input type="checkbox" checked=${s.halfHourSteps} onChange=${e => setS({ halfHourSteps: e.target.checked })} />
           Permetre durades amb mitges hores (2 h 30, 3 h 30…)</label>
-        <h3 class="group-title">${roomById(state, s.ownRoomId).name} (el teu)</h3>
+        <h3 class="group-title">${roomById(state, s.ownRoomId).name} (la teva)</h3>
         <fieldset class="days">
           <legend>Dies que es pot llogar</legend>
           ${DAY_ORDER.filter(d => s.openDays.includes(d)).map(d => html`<label class="check"><input type="checkbox" checked=${s.ownRoomRentDays.includes(d)} onChange=${() => toggleDay('ownRoomRentDays', d)} /> ${WEEKDAYS[d]}</label>`)}
         </fieldset>
         <label class="check"><input type="checkbox" checked=${s.ownRoomOnlyWhenFull} onChange=${e => setS({ ownRoomOnlyWhenFull: e.target.checked })} />
-          Només oferir-lo quan tots els altres despatxos estiguin ocupats</label>
+          Només oferir-la quan totes les altres sales estiguin ocupades</label>
       </div>
 
       <${TariffsCard} state=${state} />
       <${RentCard} state=${state} />
       <${ExpensesCard} state=${state} />
       <${HolidaysCard} state=${state} />
+      <${NoticeCard} state=${state} />
       <${DataCard} state=${state} />
     </section>`;
 }
@@ -99,14 +105,14 @@ function TariffsCard({ state }) {
       <h2 class="card-title">Tarifes (IVA inclòs)</h2>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th></th><th class="num">Petit</th><th class="num">Gran</th></tr></thead>
+          <thead><tr><th></th><th class="num">Sala petita</th><th class="num">Sala gran</th></tr></thead>
           <tbody>
             ${TARIFF_ROWS.map(([k, label]) => html`
               <tr>
                 <td>${label}</td>
                 ${['petit', 'gran'].map(size => html`
                   <td class="num">
-                    <${MoneyInput} class="input-num" value=${state.tariffs[size][k]} aria-label=${`${label}, ${size}`}
+                    <${MoneyInput} class="input-num" value=${state.tariffs[size][k]} aria-label=${`${label}, sala ${sizeLabel(size)}`}
                       onChange=${v => update(d => { d.tariffs[size][k] = v === '' ? 0 : v; })} />
                     <div class="muted small">${eur(netOf(state.tariffs[size][k], vat))} + IVA</div>
                   </td>`)}
@@ -116,7 +122,6 @@ function TariffsCard({ state }) {
       </div>
       <p class="muted small">Els canvis s'apliquen a les reserves noves. Les ja fetes mantenen el preu que tenien.</p>
       <div class="form-grid">
-        <${Field} label="Preu per defecte de les teves sessions"><${MoneyInput} value=${state.settings.defaultSessionPrice} onChange=${v => update(d => { d.settings.defaultSessionPrice = v === '' ? 0 : v; })} /><//>
         <${Field} label="Comissió de la targeta (%)"><${MoneyInput} value=${state.settings.cardFeePct} onChange=${v => update(d => { d.settings.cardFeePct = v === '' ? 0 : v; })} /><//>
       </div>
     </div>`;
@@ -223,6 +228,55 @@ function HolidaysCard({ state }) {
     </div>`;
 }
 
+// Quines sales es poden llogar. Una sala no disponible no surt al calendari.
+function RoomsCard({ state }) {
+  const setRoom = (id, p) => update(d => Object.assign(d.rooms.find(r => r.id === id), p));
+  return html`
+    <div class="card">
+      <h2 class="card-title">Sales</h2>
+      <p class="muted small">Desmarca «Es pot llogar» si una sala encara no està a punt (per exemple, sense mobles): no sortirà al calendari i ningú la podrà reservar.</p>
+      <ul class="list compact">
+        ${state.rooms.map(r => html`
+          <li class="list-row">
+            <div class="list-main">
+              <input type="text" class="room-name" value=${r.name} aria-label=${`Nom de la ${r.name.toLowerCase()}`} onInput=${e => setRoom(r.id, { name: e.target.value })} />
+              <span>${r.size === 'petit' ? 'Petita' : 'Gran'}${isOwnRoom(state, r.id) ? ' · la teva' : ''}</span>
+            </div>
+            <label class="check"><input type="checkbox" checked=${r.available !== false} onChange=${e => setRoom(r.id, { available: e.target.checked })} /> Es pot llogar</label>
+          </li>`)}
+      </ul>
+    </div>`;
+}
+
+// Un correu cada cop que una professional reserva o cancel·la (a través d'un script del teu Gmail).
+function NoticeCard({ state }) {
+  const url = state.settings.noticeUrl || '';
+  const valid = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url.trim());
+  const [busy, setBusy] = useState(false);
+  const test = async () => {
+    setBusy(true);
+    try {
+      await sendTestNotice(url.trim());
+      toast("Fet. D'aquí a un minut t'hauria d'arribar un correu de prova.");
+    } catch (e) {
+      toast(errorText(e));
+    }
+    setBusy(false);
+  };
+  return html`
+    <div class="card">
+      <h2 class="card-title">Avisos per correu</h2>
+      <p class="muted small">Cada cop que una professional reservi o cancel·li una hora, et pot arribar un correu. Es prepara un sol cop: segueix els passos de la guia (apartat «Avisos per correu»).</p>
+      <${Field} label="Adreça de l'script de Gmail" hint=${url && !valid ? "Ha de començar per https://script.google.com/macros/s/ i acabar en /exec." : "Si la deixes en blanc, no s'envia cap correu."}>
+        <input type="url" value=${url} placeholder="https://script.google.com/macros/s/…/exec" onInput=${e => update(d => { d.settings.noticeUrl = e.target.value.trim(); })} />
+      <//>
+      <div class="button-row">
+        <button class="btn btn-ghost" disabled=${!valid || busy || MODE !== 'remote'} onClick=${test}>${busy ? 'Enviant…' : 'Envia un correu de prova'}</button>
+      </div>
+      ${MODE !== 'remote' && html`<p class="muted small">A la versió de prova no s'envien correus.</p>`}
+    </div>`;
+}
+
 function DataCard({ state }) {
   const fileRef = useRef(null);
   const download = () => {
@@ -248,7 +302,7 @@ function DataCard({ state }) {
   return html`
     <div class="card">
       <h2 class="card-title">Dades</h2>
-      ${state.settings.isExample && html`<${Notice} tone="info">Ara mateix hi ha dades d'exemple (la Mar i unes quantes sessions).<//>`}
+      ${state.settings.isExample && html`<${Notice} tone="info">Ara mateix hi ha dades d'exemple (la Mar i uns ingressos de novembre).<//>`}
       <p class="muted small">${MODE === 'remote'
         ? 'Les dades es guarden a la base de dades compartida. Igualment, és bona idea descarregar-ne una còpia de tant en tant.'
         : 'En aquesta versió de prova, les dades es guarden només en aquest navegador. Fes-ne una còpia de tant en tant.'}</p>
@@ -258,7 +312,7 @@ function DataCard({ state }) {
         <input type="file" accept="application/json" ref=${fileRef} onChange=${importFile} hidden />
       </div>
       <div class="button-row">
-        <${ConfirmButton} label="Comença de zero" confirmLabel="Sí, esborra reserves, professionals i sessions"
+        <${ConfirmButton} label="Comença de zero" confirmLabel="Sí, esborra reserves, professionals i ingressos"
           onConfirm=${() => { startClean(); toast('Fet: configuració mantinguda, activitat esborrada'); }} />
         ${MODE === 'demo' && html`<${ConfirmButton} label="Torna a les dades d'exemple" confirmLabel="Sí, restaura-les" tone="danger"
           onConfirm=${() => { resetToExample(); toast("Dades d'exemple restaurades"); }} />`}

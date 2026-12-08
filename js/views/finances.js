@@ -2,7 +2,7 @@
 import { html, useState } from '../lib.js';
 import { update } from '../store.js';
 import {
-  breakEven, currentMonth, eur, fmtDateLong, fmtDateNum, fmtMonth, monthFirst, monthName,
+  INCOME_SOURCES, breakEven, currentMonth, eur, fmtDateLong, fmtDateNum, fmtMonth, monthFirst, monthName, roomById,
   monthSummary, occupancyForMonth, paybackInfo, pct, sum, taxesForYear, todayISO, uid, monthKey, pad,
 } from '../domain.js';
 import { ConfirmButton, Field, Meter, MoneyInput, MonthNav, Notice, Stat, Tabs, YearNav, toast } from '../ui.js';
@@ -48,18 +48,18 @@ function MonthView({ state }) {
       ${!sm.started && html`<${Notice} tone="neutral">El centre comença el ${fmtDateNum(state.settings.startDate)}. Aquest mes encara no hi ha lloguer.<//>`}
 
       <div class="stats">
-        <${Stat} label="Ingressos (sense IVA)" value=${eur(sm.income)} sub=${`Despatxos ${eur(sm.sublet.base)} · Teràpies ${eur(sm.therapy.amount)}`} />
+        <${Stat} label="Ingressos (sense IVA)" value=${eur(sm.income)} sub=${`Sales ${eur(sm.sublet.base)} · Teràpies ${eur(sm.therapy.amount)}`} />
         <${Stat} label="Despeses" value=${eur(sm.cost)} sub=${`Centre ${eur(sm.centreCost)} · Consulta ${eur(sm.consultaCost)}`} />
         <${Stat} label="Resultat" value=${eur(sm.result)} tone=${sm.result >= 0 ? 'ok' : 'bad'} sub="abans d'IRPF" />
-        <${Stat} label="Ocupació dels despatxos" value=${pct(occ.rate)} sub=${`${Math.round(occ.used / 60)} h de ${Math.round(occ.avail / 60)} h${occ.ownUsed ? ` · D4: ${Math.round(occ.ownUsed / 60)} h` : ''}`} />
+        <${Stat} label="Ocupació de les sales" value=${pct(occ.rate)} sub=${`${Math.round(occ.used / 60)} h de ${Math.round(occ.avail / 60)} h${occ.ownUsed ? ` · ${roomById(state, state.settings.ownRoomId)?.name}: ${Math.round(occ.ownUsed / 60)} h` : ''}`} />
       </div>
 
       <div class="card">
         <h2 class="card-title">Punt d'equilibri del centre</h2>
-        <p>Per cobrir les despeses del centre (<strong>${eur(be.costs.centre)}</strong> al mes de mitjana) necessites unes <strong>${be.franges} franges fixes</strong> de les ${be.weeklySlots} setmanals, o unes <strong>${be.hours} hores soltes</strong> al mes. Aquest mes, el que cobres dels despatxos equival a <strong>${be.current.toFixed(1).replace('.', ',')} franges</strong>.</p>
+        <p>Per cobrir les despeses del centre (<strong>${eur(be.costs.centre)}</strong> al mes de mitjana) necessites unes <strong>${be.franges} franges fixes</strong> de les ${be.weeklySlots} setmanals, o unes <strong>${be.hours} hores soltes</strong> al mes. Aquest mes, el que cobres de les sales equival a <strong>${be.current.toFixed(1).replace('.', ',')} franges</strong>.</p>
         <${Meter} value=${be.progress} label="Despeses del centre cobertes" />
-        <p class="muted small">${pct(be.progress)} de les despeses del centre cobertes amb el lloguer dels despatxos.
-          Per a les despeses de la teva consulta (${eur(be.costs.consulta)}/mes) et calen unes ${be.sessionsForConsulta} sessions.</p>
+        <p class="muted small">${pct(be.progress)} de les despeses del centre cobertes amb el lloguer de les sales.
+          Les despeses de la teva consulta (quota d'autònoma, gestoria…) són ${eur(be.costs.consulta)} al mes.</p>
       </div>
 
       <div class="card">
@@ -70,12 +70,13 @@ function MonthView({ state }) {
             <tbody>
               <tr><td>Franges fixes</td><td class="num">${eur(sm.sublet.fixedGross)}</td><td class="num">${eur(sm.sublet.fixedGross / (1 + vat))}</td><td class="num">${eur(sm.sublet.fixedGross - sm.sublet.fixedGross / (1 + vat))}</td></tr>
               <tr><td>Hores soltes</td><td class="num">${eur(sm.sublet.hoursGross)}</td><td class="num">${eur(sm.sublet.hoursGross / (1 + vat))}</td><td class="num">${eur(sm.sublet.hoursGross - sm.sublet.hoursGross / (1 + vat))}</td></tr>
-              <tr><td>Teràpies <span class="muted small">(exemptes d'IVA${sm.therapy.source === 'manual' ? ' · total manual' : ''})</span></td><td class="num">${eur(sm.therapy.amount)}</td><td class="num">${eur(sm.therapy.amount)}</td><td class="num">—</td></tr>
+              ${INCOME_SOURCES.map(([k, l]) => html`
+                <tr><td>Teràpies · ${l} <span class="muted small">(exemptes d'IVA)</span></td><td class="num">${eur(sm.therapy[k])}</td><td class="num">${eur(sm.therapy[k])}</td><td class="num">—</td></tr>`)}
             </tbody>
             <tfoot><tr><th>Total</th><th class="num">${eur(sm.sublet.gross + sm.therapy.amount)}</th><th class="num">${eur(sm.income)}</th><th class="num">${eur(sm.ivaRep)}</th></tr></tfoot>
           </table>
         </div>
-        ${sm.sublet.pending > 0 && html`<p class="muted small">D'això, ${eur(sm.sublet.pending)} dels despatxos encara estan pendents de cobrar.</p>`}
+        ${sm.sublet.pending > 0 && html`<p class="muted small">D'això, ${eur(sm.sublet.pending)} de les sales encara estan pendents de cobrar.</p>`}
       </div>
 
       <div class="card">
@@ -186,7 +187,7 @@ function YearView({ state }) {
             </div>`}
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Mes</th><th class="num">Despatxos</th><th class="num">Teràpies</th><th class="num">Despeses</th><th class="num">Resultat</th><th class="num">Acumulat</th></tr></thead>
+            <thead><tr><th>Mes</th><th class="num">Sales</th><th class="num">Teràpies</th><th class="num">Despeses</th><th class="num">Resultat</th><th class="num">Acumulat</th></tr></thead>
             <tbody>
               ${rows.map(m => html`
                 <tr class=${m.started ? '' : 'dim'}>
@@ -277,7 +278,7 @@ function InvestmentView({ state }) {
             </li>`)}
         </ul>
         <form class="inline-form" onSubmit=${add}>
-          <${Field} label="Concepte"><input type="text" required value=${f.name} placeholder="Mobles del despatx 2…" onInput=${e => set({ name: e.target.value })} /><//>
+          <${Field} label="Concepte"><input type="text" required value=${f.name} placeholder="Mobles de la sala 2…" onInput=${e => set({ name: e.target.value })} /><//>
           <${Field} label="Import"><${MoneyInput} required value=${f.amount} onChange=${v => set({ amount: v })} /><//>
           <${Field} label="Data"><input type="date" value=${f.date} onInput=${e => set({ date: e.target.value })} /><//>
           <${Field} label="Tipus"><select value=${f.kind} onChange=${e => set({ kind: e.target.value })}><option value="inversio">Inversió</option><option value="fianca">Fiança</option></select><//>

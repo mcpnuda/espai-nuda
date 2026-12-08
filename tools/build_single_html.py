@@ -25,7 +25,7 @@ MODULES = [
     'js/views/reserves.js',
     'js/views/meves.js',
     'js/views/cobraments.js',
-    'js/views/sessions.js',
+    'js/views/ingressos.js',
     'js/views/finances.js',
     'js/views/professionals.js',
     'js/views/config.js',

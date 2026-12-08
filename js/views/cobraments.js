@@ -2,8 +2,8 @@
 import { html, useState } from '../lib.js';
 import { update } from '../store.js';
 import {
-  bookingLabel, chargesForMonth, currentMonth, dateTime, eur, fmtDateNum, fmtDeadline, hoursUntil, monthKey,
-  payDeadline, proById, sum, todayISO,
+  bookingLabel, chargesForMonth, currentMonth, dateTime, eur, fmtDateNum, fmtDateShort, isPaid, monthKey, proById,
+  sum, todayISO,
 } from '../domain.js';
 import { Badge, ConfirmButton, Field, METHODS, Modal, MonthNav, Notice, Stat, proColorClass, toast } from '../ui.js';
 
@@ -15,10 +15,10 @@ export function Cobraments({ state }) {
   const paid = sum(charges.filter(c => c.payment), c => c.amount);
   const now = new Date();
 
-  // Hores soltes sense pagar que ja haurien d'estar pagades (o hi són a punt).
+  // Hores soltes sense pagar (s'havien de pagar en el moment de reservar), de l'últim mes i les properes.
   const urgent = state.bookings
-    .filter(b => b.kind === 'hora' && b.status === 'confirmada' && !state.payments[`b:${b.id}`])
-    .filter(b => hoursUntil(b.date, b.start, now) < state.settings.payHours && dateTime(b.date, b.end) > new Date(now - 30 * 864e5))
+    .filter(b => b.kind === 'hora' && b.status === 'confirmada' && !isPaid(state, b))
+    .filter(b => dateTime(b.date, b.end) > new Date(now - 30 * 864e5))
     .sort((a, b) => (a.date + a.start < b.date + b.start ? -1 : 1));
 
   // Cancel·lades a temps però que ja s'havien pagat: cal retornar o compensar.
@@ -51,13 +51,14 @@ export function Cobraments({ state }) {
       </div>
 
       ${urgent.length > 0 && html`
-        <${Notice} tone="warn" title="Hores soltes sense pagar que ja haurien d'estar pagades">
+        <${Notice} tone="warn" title="Reserves sense pagar (encara no confirmades)">
           <ul class="plain">
             ${urgent.map(b => html`<li>
               <strong>${proById(state, b.proId)?.name}</strong> · ${bookingLabel(state, b)} · ${eur(b.price)}
-              <span class="muted"> (termini: ${fmtDeadline(payDeadline(state, b))})</span>
+              ${b.createdAt && html`<span class="muted"> (reservada ${fmtDateShort(b.createdAt.slice(0, 10))})</span>`}
             </li>`)}
           </ul>
+          <p class="muted small">Si una no es paga, la pots cancel·lar des del calendari perquè la franja torni a quedar lliure.</p>
         <//>`}
 
       ${refunds.length > 0 && html`

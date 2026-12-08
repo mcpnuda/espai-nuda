@@ -1,11 +1,11 @@
 // Vista d'un professional: les seves reserves, què té pendent de pagar i les normes.
 import { html, useState } from '../lib.js';
 import {
-  canCancel, contractLabel, dateTime, eur, fmtDate, fmtDateNum, fmtDeadline, payDeadline, permanenceEnd,
-  roomById, sum, todayISO,
+  canCancel, contractLabel, dateTime, eur, fmtDate, fmtDateNum, isPaid as paidIn, permanenceEnd, roomById, sum,
+  todayISO,
 } from '../domain.js';
 import { Badge, Notice } from '../ui.js';
-import { ContactBox, ProBookingDetail } from './bookingModals.js';
+import { ContactBox, PayInfo, ProBookingDetail } from './bookingModals.js';
 
 export function MevesReserves({ state, pro }) {
   const s = state.settings;
@@ -17,7 +17,7 @@ export function MevesReserves({ state, pro }) {
   const active = mine.filter(b => b.status !== 'cancelada');
   const upcoming = active.filter(b => dateTime(b.date, b.end) >= now);
   const past = active.filter(b => dateTime(b.date, b.end) < now).reverse();
-  const isPaid = b => !!state.payments[`b:${b.id}`];
+  const isPaid = b => paidIn(state, b);
   const pending = sum(active.filter(b => !isPaid(b)), b => b.price);
   const contracts = state.contracts.filter(c => c.proId === pro.id && (!c.end || c.end >= todayISO()));
 
@@ -31,17 +31,18 @@ export function MevesReserves({ state, pro }) {
         <span>${eur(b.price)}</span>
         ${isPaid(b)
           ? html`<${Badge} tone="ok">Pagada<//>`
-          : html`<${Badge} tone="warn">Pendent<//>`}
+          : html`<${Badge} tone="warn">Sense pagar<//>`}
       </div>
       ${!isPaid(b) && dateTime(b.date, b.start) > now && html`
-        <div class="list-foot muted small">Paga-la abans de ${fmtDeadline(payDeadline(state, b))}${canCancel(state, b) ? '' : ' · ja no es pot cancel·lar'}</div>`}
+        <div class="list-foot muted small">Encara no està confirmada: paga-la per confirmar-la${canCancel(state, b) ? '' : ' · ja no es pot cancel·lar'}</div>`}
     </li>`;
 
   return html`
     <section class="view narrow">
       <h1 class="view-title">Hola, ${pro.name}</h1>
-      ${pending > 0 && html`<${Notice} tone="warn" title=${`Tens ${eur(pending)} pendents de pagar`}>
-        Pots pagar amb targeta, transferència o Bizum. Les hores soltes s'han de pagar com a mínim ${s.payHours} h abans.
+      ${pending > 0 && html`<${Notice} tone="warn" title=${`Tens reserves sense pagar (${eur(pending)})`}>
+        Les reserves s'han de pagar en el moment de fer-les. <strong>Fins que no les paguis, no queden confirmades.</strong>
+        <${PayInfo} state=${state} />
       <//>`}
 
       ${contracts.length > 0 && html`
@@ -69,8 +70,8 @@ export function MevesReserves({ state, pro }) {
       <h2 class="section-title">Com funciona</h2>
       <ul class="rules">
         <li>Reserva amb un mínim de <strong>${s.minNoticeHours} hores</strong> d'antelació. Per a menys temps, contacta directament.</li>
-        <li>Pots <strong>cancel·lar o canviar</strong> una reserva fins a ${s.cancelHours} h abans. Després ja es cobra.</li>
-        <li>Les hores soltes es <strong>paguen</strong> com a mínim ${s.payHours} h abans.</li>
+        <li>Pots <strong>cancel·lar</strong> una reserva fins a ${s.cancelHours} h abans (per canviar-la, cancel·la-la i fes-ne una de nova). Després ja es cobra.</li>
+        <li>Les reserves es <strong>paguen en el moment de reservar</strong>. Fins que no es paguen, no queden confirmades.</li>
         <li>Horari del centre: de ${s.openTime} a ${s.closeTime}. Els festius és tancat.</li>
       </ul>
       <${ContactBox} state=${state} />

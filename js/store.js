@@ -16,6 +16,8 @@ function baseConfig() {
       address: 'Carrer París 162, 1r · Barcelona',
       contactPhone: '',
       contactEmail: '',
+      payInfo: '', // com s'han de pagar les reserves (Bizum, transferència…); només ho veuen els professionals
+      noticeUrl: '', // adreça de l'script de Gmail que t'envia un correu quan algú reserva o cancel·la
       startDate: '2026-11-01',
       openDays: [1, 2, 3, 4, 5],
       openTime: '09:00',
@@ -23,7 +25,6 @@ function baseConfig() {
       franges: { mati: ['09:00', '14:00'], tarda: ['16:00', '21:00'], dia: ['09:00', '21:00'] },
       minNoticeHours: 48,
       cancelHours: 24,
-      payHours: 24,
       halfHourSteps: false,
       allow90: true,
       ownRoomId: 'D4',
@@ -31,19 +32,19 @@ function baseConfig() {
       ownRoomOnlyWhenFull: true,
       vatRate: 0.21,
       cardFeePct: 1.5,
-      defaultSessionPrice: 65,
       rent: { base: 1630, vatApplies: false, retentionPct: 19 },
       closures: [],
       holidaysOpen: [],
       isExample: false,
     },
+    // «available: false» = encara no es pot llogar (no surt al calendari).
     rooms: [
-      { id: 'D1', name: 'Despatx 1', size: 'petit', note: 'Dona a pati interior, amb finestra' },
-      { id: 'D2', name: 'Despatx 2', size: 'gran', note: 'Mitjà-gran, amb llum natural' },
-      { id: 'D3', name: 'Despatx 3', size: 'gran', note: 'Mitjà-gran, amb llum natural' },
-      { id: 'D4', name: 'Despatx 4', size: 'gran', note: 'El teu despatx · gran, finestra al carrer' },
-      { id: 'D5', name: 'Despatx 5', size: 'gran', note: 'Mitjà-gran, amb llum natural' },
-      { id: 'D6', name: 'Despatx 6', size: 'petit', note: 'Dona a pati interior, amb finestra' },
+      { id: 'D1', name: 'Sala 1', size: 'petit', available: false, note: 'Dona a pati interior, amb finestra' },
+      { id: 'D2', name: 'Sala 2', size: 'gran', available: true, note: 'Mitjana-gran, amb llum natural' },
+      { id: 'D3', name: 'Sala 3', size: 'gran', available: true, note: 'Mitjana-gran, amb llum natural' },
+      { id: 'D4', name: 'Sala 4', size: 'gran', available: true, note: 'La teva sala · gran, finestra al carrer' },
+      { id: 'D5', name: 'Sala 5', size: 'gran', available: true, note: 'Mitjana-gran, amb llum natural' },
+      { id: 'D6', name: 'Sala 6', size: 'petit', available: false, note: 'Dona a pati interior, amb finestra' },
     ],
     // Preus amb IVA inclòs.
     tariffs: {
@@ -86,34 +87,32 @@ export function exampleData() {
   });
   data.bookings = [
     hora('ex-1', '2026-11-04', 'D2', '10:00', '12:00', 32),
-    hora('ex-2', '2026-11-06', 'D1', '16:00', '17:00', 14),
+    hora('ex-2', '2026-11-06', 'D3', '16:00', '17:00', 16),
     hora('ex-3', '2026-11-11', 'D2', '10:00', '12:00', 32),
-    hora('ex-4', '2026-11-13', 'D6', '18:00', '18:30', 8),
+    hora('ex-4', '2026-11-13', 'D5', '18:00', '18:30', 9),
     hora('ex-5', '2026-11-18', 'D2', '10:00', '12:00', 32),
   ];
   data.payments = { 'b:ex-1': { date: '2026-10-25', method: 'bizum', invoice: '', amount: 32 } };
-  const ses = (id, date, patient, price, extra = {}) => ({
-    id, date, price, paid: true, method: 'bizum', modality: 'presencial', type: 'individual',
-    patient, status: 'feta', charged: false, ...extra,
-  });
-  data.sessions = [
-    ses('s-1', '2026-11-03', 'P-001', 65),
-    ses('s-2', '2026-11-03', 'P-002', 65, { method: 'transferencia' }),
-    ses('s-3', '2026-11-05', 'P-001', 65),
-    ses('s-4', '2026-11-10', 'P-003', 80, { type: 'parella', paid: false, method: '' }),
-  ];
+  data.monthlyTotals = { '2026-11': { inspira: 1200, privada: 650 } };
   return data;
 }
 
 // Omple camps que puguin faltar si l'estructura canvia entre versions.
 function migrate(data) {
   const base = baseConfig();
+  const baseRoom = id => base.rooms.find(r => r.id === id) || {};
   return {
     ...base,
     ...emptyActivity(),
     ...data,
     settings: { ...base.settings, ...data.settings, rent: { ...base.settings.rent, ...(data.settings?.rent || {}) } },
     tariffs: Object.fromEntries(Object.keys(base.tariffs).map(k => [k, { ...base.tariffs[k], ...(data.tariffs?.[k] || {}) }])),
+    // Abans es deien «Despatx 1»… i al calendari sortien com a «D.1», que semblava un dia.
+    rooms: (data.rooms || base.rooms).map(r => ({
+      ...r,
+      name: (r.name || '').replace(/^Despatx (\d+)$/, 'Sala $1'),
+      available: r.available ?? baseRoom(r.id).available ?? true,
+    })),
   };
 }
 
@@ -181,7 +180,7 @@ export function resetToExample() {
   replaceAll(exampleData());
 }
 
-// Esborra professionals, reserves, cobraments i sessions, però manté la configuració, les despeses i la inversió.
+// Esborra professionals, reserves, cobraments i ingressos, però manté la configuració, les despeses i la inversió.
 export function startClean() {
   update(d => {
     const { expenses, investments } = d;
@@ -342,6 +341,8 @@ export async function logout() {
 }
 
 export const changePassword = pw => remote.changePassword(pw);
+// Envia un correu de prova a través de l'script de Gmail (ho fa la base de dades).
+export const sendTestNotice = url => remote.testNotice(url);
 
 // ---------- Accions dels professionals (en mode real, les comprova la base de dades) ----------
 

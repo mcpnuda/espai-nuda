@@ -1,10 +1,10 @@
-// Professionals que lloguen despatx i les seves franges fixes (matí, tarda, dia complet o exclusiu).
+// Professionals que lloguen sala i les seves franges fixes (matí, tarda, dia complet o exclusiu).
 import { html, useState } from '../lib.js';
 import { MODE, update } from '../store.js';
 import {
   FORMATS, WEEKDAYS, addMonths, addMonthsToDate, contractConflicts, contractLabel, eur, fmtDateNum, maxISO,
   monthFirst, monthKey, occupancy, overlapping, contractHours, permanenceEnd, rentableRooms, roomById, todayISO,
-  uid, addDays, contractActiveOn, weekday,
+  uid, addDays, contractActiveOn, sizeLabel, weekday,
 } from '../domain.js';
 import { Badge, ConfirmButton, Field, Modal, MoneyInput, Notice, PRO_COLORS, proColorClass, toast } from '../ui.js';
 
@@ -114,6 +114,8 @@ function ProModal({ state, pro, onClose }) {
 function ContractModal({ state, pro, contract, onClose }) {
   const s = state.settings;
   const rooms = rentableRooms(state);
+  // Si la franja és d'una sala que ara no està disponible, que es pugui continuar veient i editant.
+  if (contract && !rooms.some(r => r.id === contract.roomId) && roomById(state, contract.roomId)) rooms.push(roomById(state, contract.roomId));
   const nextMonthStart = monthFirst(maxISO(addMonths(monthKey(todayISO()), 1), monthKey(s.startDate)));
   const priceFor = (roomId, format) => state.tariffs[roomById(state, roomId).size][format];
   const [f, setF] = useState(() => contract
@@ -165,9 +167,9 @@ function ContractModal({ state, pro, contract, onClose }) {
             ${Object.entries(FORMATS).map(([k, v]) => html`<option value=${k}>${v.label}</option>`)}
           </select>
         <//>
-        <${Field} label="Despatx">
+        <${Field} label="Sala">
           <select value=${f.roomId} onChange=${e => set({ roomId: e.target.value })}>
-            ${rooms.map(r => html`<option value=${r.id}>${r.name} (${r.size})</option>`)}
+            ${rooms.map(r => html`<option value=${r.id}>${r.name} (${sizeLabel(r.size)})</option>`)}
           </select>
         <//>
         ${f.format !== 'exclusiu' && html`

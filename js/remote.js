@@ -21,13 +21,14 @@ export function errorText(error) {
   const msg = error?.message || String(error || '');
   if (/invalid login credentials/i.test(msg)) return 'El correu o la contrasenya no són correctes.';
   if (/email not confirmed/i.test(msg)) return 'Aquest usuari encara no està confirmat.';
-  if (/bookings_no_overlap/i.test(msg)) return 'Aquest despatx ja està ocupat en aquesta franja.';
+  if (/bookings_no_overlap/i.test(msg)) return 'Aquesta sala ja està ocupada en aquesta franja.';
   if (/password should be at least|weak password/i.test(msg)) return 'La contrasenya ha de tenir com a mínim 6 caràcters.';
   if (/different from the old password/i.test(msg)) return "La contrasenya nova ha de ser diferent de l'actual.";
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
     return "No hi ha connexió amb la base de dades. Comprova que tens internet i torna-ho a provar.";
   }
   if (/jwt|refresh token|not authenticated/i.test(msg)) return 'La sessió ha caducat. Torna a entrar.';
+  if (/could not find the function/i.test(msg)) return "Falta posar al dia la base de dades: torna a executar supabase/schema.sql a Supabase.";
   return msg || 'Error desconegut';
 }
 
@@ -67,11 +68,12 @@ export const whoami = () => rpc('whoami');
 export const bookHourRemote = ({ roomId, date, start, end }) =>
   rpc('book_hour', { p_room: roomId, p_day: date, p_start: start, p_end: end });
 export const cancelBookingRemote = id => rpc('cancel_booking', { p_id: id });
+export const testNotice = url => rpc('test_notice', { p_url: url });
 
 // ---------- De l'estat de l'eina a files de la base de dades ----------
 
 // Xifres teves que no veuen els professionals.
-const PRIVATE_SETTINGS = ['rent', 'cardFeePct', 'defaultSessionPrice', 'isExample'];
+const PRIVATE_SETTINGS = ['rent', 'cardFeePct', 'defaultSessionPrice', 'isExample', 'noticeUrl'];
 const ITEM_LISTS = ['sessions', 'transactions', 'expenses', 'investments'];
 const ITEM_MAPS = ['monthlyTotals'];
 const TABLES = ['config', 'professionals', 'contracts', 'bookings', 'payments', 'admin_items'];

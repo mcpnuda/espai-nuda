@@ -546,3 +546,15 @@ dl.kv dd { margin: 0; }
   .cal { grid-template-columns: 46px repeat(var(--cols), minmax(92px, 1fr)); min-width: calc(46px + var(--cols) * 92px); }
   .exp-table th:nth-child(n+2), .exp-table td:nth-child(n+2) { width: auto; }
 }
+
+/* Botons per omplir de cop les hores d'una franja (finestra de reserva de l'administració) */
+.quick-fill { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+
+/* Instruccions de pagament dins dels avisos */
+.pay-info { margin-top: 0.4rem; white-space: pre-line; }
+
+/* Nom editable de cada sala a Configuració */
+.room-name { max-width: 12rem; font-weight: 600; margin-bottom: 0.15rem; }
+
+/* Taula d'ingressos de l'any */
+.income-table td, .income-table th { vertical-align: middle; }

@@ -72,8 +72,10 @@ Totes les normes les comprova la base de dades, encara que algú intentés salta
 - 48 h d'antelació;
 - solapaments;
 - festius;
-- el teu despatx;
+- la teva sala i les sales no disponibles;
 - cancel·lacions fins a 24 h abans.
+
+**Avisos per correu:** quan una professional reserva o cancel·la, la base de dades crida l'script de Gmail de `avisos-gmail.gs` (si n'has posat l'adreça a Configuració → Avisos per correu) i et fa arribar un correu. Fa servir l'extensió `pg_net`, que `schema.sql` activa.
 
 **Si oblida la contrasenya:** a **Authentication → Users**, obre el seu usuari i posa-li'n una de nova.
 

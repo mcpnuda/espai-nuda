@@ -9,8 +9,17 @@
 --       pro_state()      el calendari (les reserves de les altres, sense noms ni preus) i les seves dades;
 --       book_hour()      reservar hores soltes, amb totes les normes comprovades aquí;
 --       cancel_booking() cancel·lar una reserva seva, fins a 24 h abans.
+--   · Avisos: quan un professional reserva o cancel·la, la base de dades demana a un script del teu Gmail
+--     que t'enviï un correu (si n'has posat l'adreça a Configuració → Avisos per correu).
 
 create extension if not exists btree_gist with schema extensions;
+-- pg_net: perquè la base de dades pugui avisar l'script de Gmail (avisos per correu).
+do $$
+begin
+  create extension if not exists pg_net with schema extensions;
+exception when others then
+  create extension if not exists pg_net;
+end $$;
 
 -- ========== Taules ==========
 
@@ -18,7 +27,7 @@ create table if not exists public.admins (
   user_id uuid primary key references auth.users (id) on delete cascade
 );
 
--- 'public': horaris, normes, despatxos i tarifes (ho veuen els professionals).
+-- 'public': horaris, normes, sales i tarifes (ho veuen els professionals).
 -- 'private': lloguer i altres xifres teves (només administració).
 create table if not exists public.config (
   id text primary key check (id in ('public', 'private')),
@@ -53,7 +62,7 @@ create table if not exists public.bookings (
   status text not null default 'confirmada' check (status in ('confirmada', 'cancelada')),
   data jsonb not null default '{}'::jsonb,
   constraint bookings_hours check (end_time > start_time),
-  -- Dues reserves confirmades no poden ocupar el mateix despatx a la mateixa hora.
+  -- Dues reserves confirmades no poden ocupar la mateixa sala a la mateixa hora.
   constraint bookings_no_overlap exclude using gist (
     room_id with =,
     (tsrange(day + start_time, day + end_time)) with &&
@@ -207,7 +216,7 @@ begin
   return null;
 end $$;
 
--- Tot el que ocupa algun despatx un dia: franges fixes i reserves confirmades.
+-- Tot el que ocupa alguna sala un dia: franges fixes i reserves confirmades.
 create or replace function public.busy_on(p_day date)
 returns table (room_id text, start_time time, end_time time)
 language sql stable security definer set search_path = public as $$
@@ -228,7 +237,7 @@ $$;
 -- ========== Professionals ==========
 
 -- El que veu un professional: la configuració pública, la seva fitxa, i el calendari.
--- De les reserves i franges de les altres només veu el despatx i les hores (surten com a "Ocupat").
+-- De les reserves i franges de les altres només veu la sala i les hores (surten com a "Ocupat").
 create or replace function public.pro_state() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare
@@ -272,6 +281,58 @@ begin
   );
 end $$;
 
+-- ========== Avisos per correu ==========
+
+-- «dimecres 10 de desembre»
+create or replace function public.fmt_day_ca(p_day date) returns text
+language sql immutable set search_path = public as $$
+  select (array['diumenge', 'dilluns', 'dimarts', 'dimecres', 'dijous', 'divendres', 'dissabte'])[extract(dow from p_day)::int + 1]
+         || ' ' || extract(day from p_day)::int || ' '
+         || (array['de gener', 'de febrer', 'de març', 'd''abril', 'de maig', 'de juny', 'de juliol', 'd''agost',
+                   'de setembre', 'd''octubre', 'de novembre', 'de desembre'])[extract(month from p_day)::int];
+$$;
+
+create or replace function public.fmt_eur(p numeric) returns text
+language sql immutable set search_path = public as $$
+  select replace(to_char(coalesce(p, 0), 'FM999990.00'), '.', ',') || ' €';
+$$;
+
+-- Demana a l'script del teu Gmail que t'enviï un correu. Si no hi ha script o falla, la reserva es fa igualment.
+create or replace function public.send_notice(p_subject text, p_body text) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_url text;
+begin
+  select nullif(trim(data #>> '{settings,noticeUrl}'), '') into v_url from public.config where id = 'private';
+  if v_url is null or v_url !~ '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$' then
+    return;
+  end if;
+  perform net.http_post(
+    url => v_url,
+    body => jsonb_build_object('subject', p_subject, 'body', p_body),
+    timeout_milliseconds => 10000);
+exception when others then
+  raise warning 'No s''ha pogut enviar l''avís: %', sqlerrm;
+end $$;
+
+-- Correu de prova, des de Configuració (només administració).
+create or replace function public.test_notice(p_url text) returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Només l''administració pot fer això.';
+  end if;
+  if coalesce(trim(p_url), '') !~ '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$' then
+    raise exception 'Aquesta adreça no és la d''un script de Gmail.';
+  end if;
+  perform net.http_post(
+    url => trim(p_url),
+    body => jsonb_build_object(
+      'subject', 'Espai Nuda · correu de prova',
+      'body', 'Si llegeixes això, els avisos funcionen: et farem saber cada reserva i cada cancel·lació dels professionals.'),
+    timeout_milliseconds => 10000);
+end $$;
+
 -- Reserva d'hores soltes d'un professional. Comprova les mateixes normes que l'eina.
 create or replace function public.book_hour(p_room text, p_day date, p_start time, p_end time)
 returns jsonb
@@ -281,6 +342,9 @@ declare
   cfg jsonb;
   s jsonb;
   v_size text;
+  v_room_name text;
+  v_available boolean;
+  v_pro_name text;
   v_mins int;
   v_step int;
   v_hours numeric;
@@ -295,11 +359,15 @@ begin
   select data into cfg from public.config where id = 'public';
   s := cfg -> 'settings';
 
-  select r ->> 'size' into v_size
+  select r ->> 'size', coalesce(nullif(r ->> 'name', ''), p_room), coalesce((r ->> 'available')::boolean, true)
+    into v_size, v_room_name, v_available
     from jsonb_array_elements(cfg -> 'rooms') r
    where r ->> 'id' = p_room;
   if v_size is null then
-    raise exception 'Aquest despatx no existeix.';
+    raise exception 'Aquesta sala no existeix.';
+  end if;
+  if not v_available then
+    raise exception 'Aquesta sala ara mateix no està disponible.';
   end if;
 
   v_reason := public.closed_reason(p_day, s);
@@ -340,13 +408,13 @@ begin
     select 1 from public.busy_on(p_day) x
      where x.room_id = p_room and x.start_time < p_end and p_start < x.end_time
   ) then
-    raise exception 'Aquest despatx ja està ocupat en aquesta franja.';
+    raise exception 'Aquesta sala ja està ocupada en aquesta franja.';
   end if;
 
-  -- El teu despatx: només els dies marcats i, si està activat, quan tots els altres són plens.
+  -- La teva sala: només els dies marcats i, si està activat, quan totes les altres sales disponibles són plenes.
   if p_room = s ->> 'ownRoomId' then
     if not coalesce(s -> 'ownRoomRentDays', '[]'::jsonb) @> to_jsonb(extract(dow from p_day)::int) then
-      raise exception 'Aquest despatx no es lloga aquest dia.';
+      raise exception 'Aquesta sala no es lloga aquest dia.';
     end if;
     if coalesce((s ->> 'ownRoomOnlyWhenFull')::boolean, true) then
       for i in 0 .. (v_mins / 30) - 1 loop
@@ -354,11 +422,12 @@ begin
         if exists (
           select 1 from jsonb_array_elements(cfg -> 'rooms') r
            where r ->> 'id' <> p_room
+             and coalesce((r ->> 'available')::boolean, true)
              and not exists (
                select 1 from public.busy_on(p_day) x
                 where x.room_id = r ->> 'id' and x.start_time <= v_m and v_m < x.end_time)
         ) then
-          raise exception 'Aquest despatx només s''ofereix quan tots els altres estan ocupats.';
+          raise exception 'Aquesta sala només s''ofereix quan totes les altres estan ocupades.';
         end if;
       end loop;
     end if;
@@ -375,6 +444,13 @@ begin
   insert into public.bookings (id, kind, pro_id, room_id, day, start_time, end_time, status, data)
   values (v_id, 'hora', v_pro, p_room, p_day, p_start, p_end, 'confirmada',
           jsonb_build_object('price', v_price, 'createdAt', now(), 'createdBy', 'pro', 'note', ''));
+
+  select coalesce(nullif(data ->> 'name', ''), 'Un professional') into v_pro_name from public.professionals where id = v_pro;
+  perform public.send_notice(
+    format('Nova reserva: %s · %s, %s–%s', v_pro_name, public.fmt_day_ca(p_day), to_char(p_start, 'HH24:MI'), to_char(p_end, 'HH24:MI')),
+    format(E'%s ha reservat la %s.\n\nDia: %s de %s\nHora: %s–%s\nPreu: %s (encara sense pagar)\n\nHo pots veure a l''eina: https://mcpnuda.github.io/espai-nuda/',
+      v_pro_name, lower(v_room_name), public.fmt_day_ca(p_day), extract(year from p_day)::int,
+      to_char(p_start, 'HH24:MI'), to_char(p_end, 'HH24:MI'), public.fmt_eur(v_price)));
   return jsonb_build_object('id', v_id, 'price', v_price);
 end $$;
 
@@ -385,6 +461,9 @@ declare
   v_pro text := public.my_pro_id();
   b public.bookings;
   v_cancel numeric;
+  v_pro_name text;
+  v_room_name text;
+  v_paid boolean;
 begin
   select * into b from public.bookings where id = p_id for update;
   if not found or v_pro is null or b.pro_id is distinct from v_pro or b.kind <> 'hora' then
@@ -402,6 +481,18 @@ begin
      set status = 'cancelada',
          data = data || jsonb_build_object('cancelledAt', now(), 'lateCancel', false)
    where id = p_id;
+
+  select coalesce(nullif(data ->> 'name', ''), 'Un professional') into v_pro_name from public.professionals where id = v_pro;
+  select coalesce(nullif(r ->> 'name', ''), b.room_id) into v_room_name
+    from public.config c, jsonb_array_elements(c.data -> 'rooms') r
+   where c.id = 'public' and r ->> 'id' = b.room_id;
+  v_paid := exists (select 1 from public.payments where id = 'b:' || p_id);
+  perform public.send_notice(
+    format('Reserva cancel·lada: %s · %s, %s–%s', v_pro_name, public.fmt_day_ca(b.day), to_char(b.start_time, 'HH24:MI'), to_char(b.end_time, 'HH24:MI')),
+    format(E'%s ha cancel·lat la reserva de la %s.\n\nDia: %s de %s\nHora: %s–%s\n\nLa franja torna a estar lliure.%s',
+      v_pro_name, lower(coalesce(v_room_name, b.room_id)), public.fmt_day_ca(b.day), extract(year from b.day)::int,
+      to_char(b.start_time, 'HH24:MI'), to_char(b.end_time, 'HH24:MI'),
+      case when v_paid then E'\nJa l''havia pagada: cal retornar-li l''import o descomptar-lo de la propera reserva.' else '' end));
 end $$;
 
 -- ========== Permisos ==========
@@ -431,6 +522,10 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 
 revoke all on function public.busy_on(date) from public, anon, authenticated;
+revoke all on function public.send_notice(text, text) from public, anon, authenticated;
+revoke all on function public.test_notice(text) from public, anon;
+revoke all on function public.fmt_day_ca(date) from public, anon;
+revoke all on function public.fmt_eur(numeric) from public, anon;
 revoke all on function public.is_admin() from public, anon;
 revoke all on function public.my_pro_id() from public, anon;
 revoke all on function public.whoami() from public, anon;
@@ -443,3 +538,4 @@ grant execute on function public.whoami() to authenticated;
 grant execute on function public.pro_state() to authenticated;
 grant execute on function public.book_hour(text, date, time, time) to authenticated;
 grant execute on function public.cancel_booking(text) to authenticated;
+grant execute on function public.test_notice(text) to authenticated;

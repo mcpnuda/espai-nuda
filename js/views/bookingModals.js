@@ -2,8 +2,8 @@
 import { html, useState } from '../lib.js';
 import { bookHour, cancelOwnBooking, errorText, update } from '../store.js';
 import {
-  allowedDurations, canCancel, checkBooking, fmtDateLong, fmtDeadline, fmtDuration, fromMin, hourlyPrice,
-  hoursUntil, payDeadline, proById, roomById, timeSlots, toMin, uid, eur,
+  allowedDurations, canCancel, checkBooking, fmtDateLong, fmtDuration, fromMin, hourlyPrice,
+  hoursUntil, isPaid, proById, roomAvailable, roomById, sizeLabel, timeSlots, toMin, uid, eur,
 } from '../domain.js';
 import { Badge, ConfirmButton, Field, METHODS, Modal, MoneyInput, Notice, TimeSelect, priceWithNet, toast } from '../ui.js';
 
@@ -19,8 +19,16 @@ export function ContactBox({ state }) {
             ${s.contactPhone && html`<a class="btn btn-ghost" href=${`tel:${digits}`}>Truca</a>`}
             ${s.contactEmail && html`<a class="btn btn-ghost" href=${`mailto:${s.contactEmail}`}>${s.contactEmail}</a>`}
           </div>`
-        : html`<p class="muted">Encara no hi ha cap telèfon de contacte. Afegeix-lo a Configuració → Centre.</p>`}
+        : html`<p class="muted">Per a canvis d'última hora, parla directament amb ${s.centreName}.</p>`}
     </div>`;
+}
+
+// Com s'ha de pagar una reserva. Les instruccions les escriu l'administració a Configuració.
+export function PayInfo({ state }) {
+  const s = state.settings;
+  return s.payInfo
+    ? html`<div class="pay-info"><strong>Com pagar:</strong> ${s.payInfo}</div>`
+    : html`<div class="pay-info muted">Si no saps com pagar, contacta amb ${s.centreName}.</div>`;
 }
 
 // Un professional reserva hores soltes, amb totes les regles aplicades.
@@ -44,7 +52,7 @@ export function ProBookingModal({ state, pro, roomId, date, start, onClose }) {
     setServerError('');
     try {
       await bookHour(pro, { roomId, date, start: st, end, price });
-      toast(`Reserva feta: ${room.name}, ${st}–${end}`);
+      toast(`Reserva feta: ${room.name}, ${st}–${end}. Paga-la ara per confirmar-la.`);
       onClose();
     } catch (e) {
       setServerError(errorText(e));
@@ -54,11 +62,11 @@ export function ProBookingModal({ state, pro, roomId, date, start, onClose }) {
 
   const startOptions = timeSlots(state).filter(m => m <= toMin(s.closeTime) - 30);
   return html`
-    <${Modal} title=${`Reservar el ${room.name.toLowerCase()}`} onClose=${onClose}
+    <${Modal} title=${`Reservar la ${room.name.toLowerCase()}`} onClose=${onClose}
       footer=${html`
         <button class="btn btn-ghost" onClick=${onClose}>Tanca</button>
         <button class="btn btn-primary" disabled=${!check.ok || busy} onClick=${confirm}>${busy ? 'Reservant…' : 'Confirma la reserva'}</button>`}>
-      <p class="modal-lead">${fmtDateLong(date)} · ${room.name} <span class="muted">(${room.size})</span></p>
+      <p class="modal-lead">${fmtDateLong(date)} · ${room.name} <span class="muted">(${sizeLabel(room.size)})</span></p>
       <div class="form-grid">
         <${Field} label="Hora d'inici">
           <select value=${st} onChange=${e => setSt(e.target.value)}>
@@ -78,9 +86,9 @@ export function ProBookingModal({ state, pro, roomId, date, start, onClose }) {
       ${check.errors.length > 0 && html`<${Notice} tone="error">${check.errors.map(e => html`<div>${e}</div>`)}<//>`}
       ${serverError && html`<${Notice} tone="error">${serverError}<//>`}
       ${check.needsContact && html`<${ContactBox} state=${state} />`}
-      <${Notice} tone="info">
-        Pots cancel·lar fins a ${s.cancelHours} h abans. L'hora s'ha de pagar com a mínim ${s.payHours} h abans
-        (targeta, transferència o Bizum).
+      <${Notice} tone="info" title="S'ha de pagar en el moment de reservar">
+        Fins que no la paguis, la reserva no queda confirmada. Pots cancel·lar-la fins a ${s.cancelHours} h abans.
+        <${PayInfo} state=${state} />
       <//>
     <//>`;
 }
@@ -88,7 +96,7 @@ export function ProBookingModal({ state, pro, roomId, date, start, onClose }) {
 export function ProBookingDetail({ state, booking, onClose }) {
   const s = state.settings;
   const room = roomById(state, booking.roomId);
-  const paid = state.payments[`b:${booking.id}`];
+  const paid = isPaid(state, booking);
   const cancellable = canCancel(state, booking);
   const [serverError, setServerError] = useState('');
   const cancel = async () => {
@@ -110,20 +118,21 @@ export function ProBookingDetail({ state, booking, onClose }) {
         <button class="btn btn-primary" onClick=${onClose}>D'acord</button>`}>
       <p class="modal-lead">${fmtDateLong(booking.date)}</p>
       <dl class="kv">
-        <dt>Despatx</dt><dd>${room.name} <span class="muted">(${room.size})</span></dd>
+        <dt>Sala</dt><dd>${room.name} <span class="muted">(${sizeLabel(room.size)})</span></dd>
         <dt>Hora</dt><dd>${booking.start}–${booking.end}</dd>
         <dt>Preu</dt><dd>${priceWithNet(booking.price, s.vatRate)}</dd>
         <dt>Pagament</dt>
         <dd>${paid
-          ? html`<${Badge} tone="ok">Pagada</${Badge}>`
-          : html`<${Badge} tone="warn">Pendent</${Badge}> <span class="muted small">paga-la abans de ${fmtDeadline(payDeadline(state, booking))}</span>`}</dd>
+          ? html`<${Badge} tone="ok">Pagada · confirmada</${Badge}>`
+          : html`<${Badge} tone="warn">Sense pagar</${Badge}> <span class="muted small">encara no està confirmada</span>`}</dd>
       </dl>
+      ${!paid && html`<${Notice} tone="warn">Paga-la com més aviat millor: fins que no la paguis, no queda confirmada.<${PayInfo} state=${state} /><//>`}
       ${serverError && html`<${Notice} tone="error">${serverError}<//>`}
       ${cancellable && paid && html`<p class="muted small">Si la cancel·les, ${s.centreName} et retornarà l'import o te'l descomptarà de la propera reserva.</p>`}
     <//>`;
 }
 
-// L'administració pot crear hores soltes per a qualsevol professional, o bloquejar un despatx.
+// L'administració pot crear hores soltes per a qualsevol professional, o bloquejar una sala.
 export function AdminBookingModal({ state, booking, roomId, date, start, onClose }) {
   const s = state.settings;
   const editing = !!booking;
@@ -156,7 +165,7 @@ export function AdminBookingModal({ state, booking, roomId, date, start, onClose
       if (editing) Object.assign(d.bookings.find(b => b.id === booking.id), data);
       else d.bookings.push({ id: uid(), ...data, status: 'confirmada', createdAt: new Date().toISOString(), createdBy: 'admin' });
     });
-    toast(editing ? 'Canvis desats' : f.kind === 'hora' ? 'Reserva creada' : 'Despatx bloquejat');
+    toast(editing ? 'Canvis desats' : f.kind === 'hora' ? 'Reserva creada' : 'Sala bloquejada');
     onClose();
   };
 
@@ -202,9 +211,9 @@ export function AdminBookingModal({ state, booking, roomId, date, start, onClose
                 </select>`
               : html`<p class="muted">Encara no hi ha professionals. Afegeix-ne a la pestanya Professionals.</p>`}
           <//>`}
-        <${Field} label="Despatx">
+        <${Field} label="Sala">
           <select value=${f.roomId} onChange=${e => set({ roomId: e.target.value })}>
-            ${state.rooms.map(r => html`<option value=${r.id}>${r.name} (${r.size})</option>`)}
+            ${state.rooms.filter(r => roomAvailable(r) || r.id === f.roomId).map(r => html`<option value=${r.id}>${r.name} (${sizeLabel(r.size)})</option>`)}
           </select>
         <//>
         <${Field} label="Data">
@@ -217,6 +226,13 @@ export function AdminBookingModal({ state, booking, roomId, date, start, onClose
         <${Field} label="Final">
           <${TimeSelect} state=${state} value=${f.end} label="Final" from=${toMin(f.start) + 30} onChange=${v => set({ end: v })} />
         <//>
+        <div class="quick-fill" role="group" aria-label="Omple les hores d'una franja">
+          <span class="muted small">Omple:</span>
+          ${[['mati', 'Matí'], ['tarda', 'Tarda'], ['dia', 'Dia sencer']].map(([k, label]) => html`
+            <button type="button" class="btn btn-ghost btn-small" onClick=${() => set({ start: s.franges[k][0], end: s.franges[k][1] })}>
+              ${label} ${s.franges[k][0]}–${s.franges[k][1]}
+            </button>`)}
+        </div>
         ${f.kind === 'hora' && html`
           <${Field} label="Preu (IVA inclòs)" hint=${priceTouched && price !== autoPrice ? `Tarifa: ${eur(autoPrice)}` : `Segons tarifa · ${fmtDuration(mins)}`}>
             <${MoneyInput} value=${price} onChange=${v => { setPriceTouched(true); set({ price: v }); }} />

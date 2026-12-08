@@ -149,14 +149,21 @@ export function firstOpenDay(state, from) {
   return d;
 }
 
-// ---------- Despatxos i preus ----------
+// ---------- Sales i preus ----------
 
 export const roomById = (state, id) => state.rooms.find(r => r.id === id);
+// Una sala «no disponible» (per exemple, encara sense mobles) no surt al calendari i no es pot reservar.
+export const roomAvailable = r => !!r && r.available !== false;
+export const visibleRooms = state => state.rooms.filter(roomAvailable);
+// «petita» o «gran»
+export const sizeLabel = size => (size === 'petit' ? 'petita' : 'gran');
+// «la sala 4», per posar-ho enmig d'una frase.
+export const roomRef = (state, id) => (roomById(state, id)?.name || id).toLowerCase();
 export const proById = (state, id) => state.professionals.find(p => p.id === id);
 export const tariffFor = (state, roomId) => state.tariffs[roomById(state, roomId)?.size || 'gran'];
 export const netOf = (gross, vat) => gross / (1 + vat);
 export const isOwnRoom = (state, roomId) => roomId === state.settings.ownRoomId;
-export const rentableRooms = state => state.rooms.filter(r => !isOwnRoom(state, r.id));
+export const rentableRooms = state => state.rooms.filter(r => roomAvailable(r) && !isOwnRoom(state, r.id));
 
 // Preu d'una hora solta (IVA inclòs). La mitja hora sola i l'hora i mitja tenen preu propi; la resta, proporcional a l'hora.
 export function hourlyPrice(state, roomId, minutes) {
@@ -207,7 +214,7 @@ export function contractLabel(state, c) {
   return `${FORMATS[c.format].label} · ${day} · ${roomById(state, c.roomId)?.name || c.roomId}`;
 }
 
-// Dues franges fixes xoquen si comparteixen despatx, dates i hores.
+// Dues franges fixes xoquen si comparteixen sala, dates i hores.
 export function contractConflicts(state, draft) {
   const [ds, de2] = contractHours(state, draft);
   return state.contracts.filter(c => {
@@ -223,7 +230,7 @@ export function contractConflicts(state, draft) {
 
 // ---------- Ocupació d'un dia ----------
 
-// Tot el que ocupa algun despatx en una data: franges fixes, hores soltes i bloquejos.
+// Tot el que ocupa alguna sala en una data: franges fixes, hores soltes i bloquejos.
 export function occupancy(state, date) {
   if (closedReason(state, date)) return [];
   const wd = weekday(date);
@@ -248,27 +255,27 @@ export const overlapping = (items, roomId, start, end, ignoreId) =>
 export const busyAt = (items, roomId, m) =>
   items.some(it => it.roomId === roomId && toMin(it.start) <= m && m < toMin(it.end));
 
-// El despatx 4 només es lloga els dies marcats i, si està activat, quan tots els altres són plens.
+// La sala 4 (la teva) només es lloga els dies marcats i, si està activat, quan totes les altres
+// sales disponibles són plenes.
 export function ownRoomCheck(state, date, start, end, items) {
   const s = state.settings;
+  const own = roomRef(state, s.ownRoomId);
   if (!s.ownRoomRentDays.includes(weekday(date))) {
-    return s.ownRoomRentDays.length
-      ? `El ${roomById(state, s.ownRoomId).name.toLowerCase()} només es lloga ${listDays(s.ownRoomRentDays)}.`
-      : `El ${roomById(state, s.ownRoomId).name.toLowerCase()} no es lloga.`;
+    return s.ownRoomRentDays.length ? `La ${own} només es lloga ${listDays(s.ownRoomRentDays)}.` : `La ${own} no es lloga.`;
   }
   if (s.ownRoomOnlyWhenFull) {
     const others = rentableRooms(state);
     for (let m = toMin(start); m < toMin(end); m += 30) {
       if (others.some(r => !busyAt(items, r.id, m))) {
-        return `El ${roomById(state, s.ownRoomId).name.toLowerCase()} només s'ofereix quan tots els altres despatxos estan ocupats.`;
+        return `La ${own} només s'ofereix quan totes les altres sales estan ocupades.`;
       }
     }
   }
   return null;
 }
 
-// Comprova una reserva d'hores soltes. Com a administració, les regles de temps i del despatx 4
-// són avisos (les pots saltar); el solapament i l'horari sempre bloquegen.
+// Comprova una reserva d'hores soltes. Com a administració, les regles de temps, de la sala 4 i de les
+// sales no disponibles són avisos (les pots saltar); el solapament i l'horari sempre bloquegen.
 export function checkBooking(state, b, { asAdmin = false, now = new Date(), ignoreId } = {}) {
   const s = state.settings;
   const errors = [];
@@ -280,8 +287,11 @@ export function checkBooking(state, b, { asAdmin = false, now = new Date(), igno
   if (toMin(b.start) < toMin(s.openTime) || toMin(b.end) > toMin(s.closeTime)) {
     errors.push(`L'horari del centre és de ${s.openTime} a ${s.closeTime}.`);
   }
+  if (!roomAvailable(roomById(state, b.roomId))) {
+    (asAdmin ? warnings : errors).push('Aquesta sala ara mateix no està disponible.');
+  }
   const items = occupancy(state, b.date).filter(it => it.id !== ignoreId);
-  if (overlapping(items, b.roomId, b.start, b.end).length) errors.push('Aquest despatx ja està ocupat en aquesta franja.');
+  if (overlapping(items, b.roomId, b.start, b.end).length) errors.push('Aquesta sala ja està ocupada en aquesta franja.');
   const h = hoursUntil(b.date, b.start, now);
   if (h < 0) {
     (asAdmin ? warnings : errors).push('Aquesta hora ja ha passat.');
@@ -308,8 +318,8 @@ export function checkBooking(state, b, { asAdmin = false, now = new Date(), igno
 }
 
 export const canCancel = (state, b, now = new Date()) => hoursUntil(b.date, b.start, now) >= state.settings.cancelHours;
-export const payDeadline = (state, b) => new Date(dateTime(b.date, b.start) - state.settings.payHours * 36e5);
-export const fmtDeadline = d => `${WD_SHORT[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} a les ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// Les hores soltes es paguen en el moment de reservar: fins que no estan pagades, no queden confirmades.
+export const isPaid = (state, b) => !!state.payments[`b:${b.id}`];
 
 export function bookingLabel(state, b) {
   return `${fmtDateShort(b.date)} · ${b.start}–${b.end} · ${roomById(state, b.roomId)?.name || b.roomId}`;
@@ -371,25 +381,17 @@ export function subletForMonth(state, ym) {
   };
 }
 
-// Les teves sessions: si n'has registrat alguna aquell mes, mana el registre; si no, el total manual.
+// Els teus ingressos com a psicòloga: un total al mes per a cada lloc on treballes.
+export const INCOME_SOURCES = [
+  ['inspira', 'Centre Inspira'],
+  ['privada', 'Consulta privada'],
+];
 export function therapyForMonth(state, ym) {
-  const list = state.sessions.filter(s => monthKey(s.date) === ym);
-  const counted = list.filter(s => s.status === 'feta' || s.charged);
-  const fromSessions = sum(counted, s => s.price);
-  const manual = state.monthlyTotals[ym] || null;
-  const source = list.length ? 'sessions' : manual ? 'manual' : 'cap';
-  return {
-    list,
-    counted,
-    fromSessions,
-    manual,
-    source,
-    amount: source === 'sessions' ? fromSessions : source === 'manual' ? Number(manual.amount) || 0 : 0,
-    pending: sum(counted.filter(s => !s.paid), s => s.price),
-    done: list.filter(s => s.status === 'feta').length,
-    missed: list.filter(s => s.status !== 'feta').length,
-    patients: new Set(list.map(s => s.patient).filter(Boolean)).size,
-  };
+  const m = state.monthlyTotals[ym] || {};
+  const by = Object.fromEntries(INCOME_SOURCES.map(([k]) => [k, Number(m[k]) || 0]));
+  // Les versions anteriors guardaven un sol total («amount»): es compta com a consulta privada.
+  if (m.amount !== undefined && m.amount !== '' && m.inspira === undefined && m.privada === undefined) by.privada = Number(m.amount) || 0;
+  return { ...by, amount: sum(Object.values(by)) };
 }
 
 // Percentatge de l'IVA de les despeses que pots recuperar (prorrata provisional, any fins al mes).
@@ -425,9 +427,6 @@ export function cardFeesForMonth(state, ym) {
   let total = 0;
   for (const p of Object.values(state.payments)) {
     if (p.method === 'targeta' && monthKey(p.date) === ym) total += (p.amount || 0) * rate;
-  }
-  for (const ses of state.sessions) {
-    if (ses.paid && ses.method === 'targeta' && monthKey(ses.date) === ym) total += ses.price * rate;
   }
   return total;
 }
@@ -514,7 +513,6 @@ export function breakEven(state, subletBase) {
     weeklySlots,
     franges: Math.ceil(costs.centre / avgFranja),
     hours: Math.ceil(costs.centre / avgHour),
-    sessionsForConsulta: Math.ceil(costs.consulta / (state.settings.defaultSessionPrice || 65)),
     current: subletBase / avgFranja,
     progress: costs.centre ? subletBase / costs.centre : 0,
   };
@@ -608,8 +606,3 @@ export function paybackInfo(state, uptoYm) {
 }
 
 export const currentMonth = state => maxISO(monthKey(todayISO()), monthKey(state.settings.startDate));
-
-export function nextPatientCode(state) {
-  const n = Math.max(0, ...state.sessions.map(s => Number((s.patient || '').replace(/\D/g, '')) || 0));
-  return `P-${String(n + 1).padStart(3, '0')}`;
-}

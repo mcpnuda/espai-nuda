@@ -1,9 +1,9 @@
-// Calendari de reserves: un dia, amb els sis despatxos en columnes i franges de mitja hora.
+// Calendari de reserves: un dia, amb les sales disponibles en columnes i franges de mitja hora.
 import { html, useState } from '../lib.js';
 import {
   FORMATS, WD_SHORT, addDays, busyAt, closedReason, dayOccupancyRate, firstOpenDay, fmtDateLong, fromMin,
-  hoursUntil, isOwnRoom, listDays, maxISO, mondayOf, ownRoomCheck, occupancy, parseISO, proById, timeSlots,
-  toMin, todayISO, weekday,
+  hoursUntil, isOwnRoom, isPaid, listDays, maxISO, mondayOf, ownRoomCheck, occupancy, parseISO, proById, roomRef,
+  sizeLabel, timeSlots, toMin, todayISO, visibleRooms, weekday,
 } from '../domain.js';
 import { Notice, proColorClass } from '../ui.js';
 import { AdminBookingModal, ProBookingDetail, ProBookingModal } from './bookingModals.js';
@@ -18,6 +18,7 @@ export function Reserves({ state, pro }) {
   const items = occupancy(state, date);
   const closed = closedReason(state, date);
   const slots = timeSlots(state);
+  const rooms = visibleRooms(state);
   const openMin = toMin(s.openTime);
   const now = new Date();
 
@@ -51,10 +52,13 @@ export function Reserves({ state, pro }) {
       if (it.kind === 'contracte') {
         return { title: p?.name || '—', sub: `${FORMATS[it.contract.format].short} · ${it.start}–${it.end}`, cls: `ev-fixed ${proColorClass(p)}` };
       }
-      const paid = !!state.payments[`b:${it.booking.id}`];
-      return { title: p?.name || '—', sub: `${it.start}–${it.end}`, cls: `ev-hour ${proColorClass(p)}`, dot: paid ? 'ok' : 'warn' };
+      const paid = isPaid(state, it.booking);
+      return { title: p?.name || '—', sub: `${it.start}–${it.end}${paid ? '' : ' · sense pagar'}`, cls: `ev-hour ${proColorClass(p)}`, dot: paid ? 'ok' : 'warn' };
     }
-    if (it.proId === pro.id) return { title: 'La teva reserva', sub: `${it.start}–${it.end}`, cls: 'ev-mine' };
+    if (it.proId === pro.id) {
+      const unpaid = it.kind === 'hora' && !isPaid(state, it.booking);
+      return { title: 'La teva reserva', sub: `${it.start}–${it.end}${unpaid ? ' · falta pagar-la' : ''}`, cls: 'ev-mine', dot: unpaid ? 'warn' : undefined };
+    }
     return { title: 'Ocupat', sub: '', cls: 'ev-busy' };
   }
 
@@ -95,24 +99,24 @@ export function Reserves({ state, pro }) {
 
       ${!isAdmin && html`
         <p class="muted small help-line">
-          Toca una franja lliure per reservar-la. Cal fer-ho amb ${s.minNoticeHours} h d'antelació com a mínim.${' '}${s.ownRoomRentDays.length ? `El ${state.rooms.find(r => isOwnRoom(state, r.id)).name.toLowerCase()} només es pot reservar ${listDays(s.ownRoomRentDays)}${s.ownRoomOnlyWhenFull ? ', quan tots els altres estan plens' : ''}.` : ''}
+          Toca una franja lliure per reservar-la. Cal fer-ho amb ${s.minNoticeHours} h d'antelació com a mínim i pagar-la en el moment de reservar.${' '}${s.ownRoomRentDays.length ? `La ${roomRef(state, s.ownRoomId)} només es pot reservar ${listDays(s.ownRoomRentDays)}${s.ownRoomOnlyWhenFull ? ', quan totes les altres estan plenes' : ''}.` : ''}
         </p>`}
 
       ${closed
         ? html`<${Notice} tone="neutral" title="Tancat">${closed}.<//>`
         : html`
           <div class="cal-wrap">
-            <div class="cal" style=${`--rows:${slots.length}; --row:${ROW}px; --cols:${state.rooms.length}`}>
+            <div class="cal" style=${`--rows:${slots.length}; --row:${ROW}px; --cols:${rooms.length}`}>
               <div class="cal-corner"></div>
-              ${state.rooms.map(r => html`
+              ${rooms.map(r => html`
                 <div class=${`cal-head ${isOwnRoom(state, r.id) ? 'own' : ''}`}>
-                  <strong>${r.name.replace('Despatx', 'D.')}</strong>
-                  <span>${isOwnRoom(state, r.id) ? (isAdmin ? 'El teu' : 'Només si cal') : r.size}</span>
+                  <strong>${r.name}</strong>
+                  <span>${isOwnRoom(state, r.id) ? (isAdmin ? 'La teva' : 'Només si cal') : sizeLabel(r.size)}</span>
                 </div>`)}
               <div class="cal-times">
                 ${slots.map(m => html`<div class="cal-time">${m % 60 === 0 ? fromMin(m) : ''}</div>`)}
               </div>
-              ${state.rooms.map(r => html`
+              ${rooms.map(r => html`
                 <div class="cal-col">
                   ${slots.map(m => {
                     if (busyAt(items, r.id, m)) return html`<div class="cell cell-busy"></div>`;
@@ -120,7 +124,7 @@ export function Reserves({ state, pro }) {
                     const label = `${r.name}, ${fromMin(m)}`;
                     return html`<button class=${`cell cell-${st}`} onClick=${() => openCell(r, m, st)}
                       disabled=${st === 'off' || st === 'past'} aria-label=${st === 'soon' ? `${label}: cal contactar` : st === 'past' ? `${label}: ja ha passat` : st === 'off' ? `${label}: no disponible` : `Reserva ${label}`}
-                      title=${st === 'soon' ? 'Menys de 48 h: cal contactar' : st === 'off' ? 'No disponible' : st === 'own' ? 'El teu despatx' : ''}></button>`;
+                      title=${st === 'soon' ? 'Menys de 48 h: cal contactar' : st === 'off' ? 'No disponible' : st === 'own' ? 'La teva sala' : ''}></button>`;
                   })}
                   ${items.filter(it => it.roomId === r.id).map(it => {
                     const c = eventContent(it);
@@ -154,11 +158,12 @@ function Legend({ isAdmin }) {
           <span><i class="sw sw-fixed"></i>Franja fixa</span>
           <span><i class="sw sw-hour"></i>Hores soltes</span>
           <span><i class="dot dot-ok"></i>Pagada</span>
-          <span><i class="dot dot-warn"></i>Pendent de pagament</span>
+          <span><i class="dot dot-warn"></i>Sense pagar (no confirmada)</span>
           <span><i class="sw sw-block"></i>Bloquejat</span>`
         : html`
           <span><i class="sw sw-free"></i>Lliure</span>
           <span><i class="sw sw-mine"></i>Les teves</span>
+          <span><i class="dot dot-warn"></i>Falta pagar-la</span>
           <span><i class="sw sw-busy"></i>Ocupat</span>
           <span><i class="sw sw-soon"></i>Menys de 48 h: cal contactar</span>
           <span><i class="sw sw-off"></i>No disponible</span>`}
