@@ -248,7 +248,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   border-left: 3px solid var(--border-strong);
   background: var(--surface-2);
 }
-.notice strong { display: block; margin-bottom: 0.15rem; }
+.notice > strong { display: block; margin-bottom: 0.15rem; }
 .notice-info { background: var(--info-soft); border-left-color: #5f7fa3; }
 .notice-warn { background: var(--warn-soft); border-left-color: var(--warn); }
 .notice-error { background: var(--bad-soft); border-left-color: var(--bad); }
