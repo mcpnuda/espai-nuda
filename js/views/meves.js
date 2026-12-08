@@ -1,7 +1,7 @@
 // Vista d'un professional: les seves reserves, què té pendent de pagar i les normes.
 import { html, useState } from '../lib.js';
 import {
-  canCancel, contractLabel, dateTime, eur, fmtDate, fmtDateNum, isPaid as paidIn, permanenceEnd, roomById, sum,
+  canCancel, contractLabel, creditFor, dateTime, eur, fmtDate, fmtDateNum, isPaid as paidIn, permanenceEnd, roomById, sum,
   todayISO,
 } from '../domain.js';
 import { Badge, Notice } from '../ui.js';
@@ -19,6 +19,7 @@ export function MevesReserves({ state, pro }) {
   const past = active.filter(b => dateTime(b.date, b.end) < now).reverse();
   const isPaid = b => paidIn(state, b);
   const pending = sum(active.filter(b => !isPaid(b)), b => b.price);
+  const credit = creditFor(state, pro.id);
   const contracts = state.contracts.filter(c => c.proId === pro.id && (!c.end || c.end >= todayISO()));
 
   const row = b => html`
@@ -42,7 +43,10 @@ export function MevesReserves({ state, pro }) {
       <h1 class="view-title">Hola, ${pro.name}</h1>
       ${pending > 0 && html`<${Notice} tone="warn" title=${`Tens reserves sense pagar (${eur(pending)})`}>
         Les reserves s'han de pagar en el moment de fer-les. <strong>Fins que no les paguis, no queden confirmades.</strong>
-        <${PayInfo} state=${state} />
+        <${PayInfo} state=${state} proId=${pro.id} />
+      <//>`}
+      ${credit > 0 && !pending && html`<${Notice} tone="info" title=${`Tens ${eur(credit)} de saldo a favor`}>
+        És d'una reserva que ja havies pagat i vas cancel·lar a temps. Si el vols fer servir per pagar una altra reserva, avisa ${s.centreName}.
       <//>`}
 
       ${contracts.length > 0 && html`
@@ -71,6 +75,7 @@ export function MevesReserves({ state, pro }) {
       <ul class="rules">
         <li>Reserva amb un mínim de <strong>${s.minNoticeHours} hores</strong> d'antelació. Per a menys temps, contacta directament.</li>
         <li>Pots <strong>cancel·lar</strong> una reserva fins a ${s.cancelHours} h abans (per canviar-la, cancel·la-la i fes-ne una de nova). Després ja es cobra.</li>
+        <li>Si cancel·les a temps una reserva que ja havies pagat, tu tries: ${s.centreName} et torna els diners o te'ls deixa com a saldo per a una altra reserva.</li>
         <li>Les reserves es <strong>paguen en el moment de reservar</strong>. Fins que no es paguen, no queden confirmades.</li>
         <li>Horari del centre: de ${s.openTime} a ${s.closeTime}. Els festius és tancat.</li>
       </ul>

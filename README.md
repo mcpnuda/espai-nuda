@@ -46,8 +46,8 @@ Genera `dist/espai-nuda.html`, un sol fitxer que s'obre amb doble clic i no nece
   - Si hi ha l'adreça d'un script de Gmail a Configuració → Avisos per correu, cada reserva i cancel·lació d'un professional t'arriba per correu (`supabase/avisos-gmail.gs`).
   - Els festius el centre és tancat.
   - En mode real, totes aquestes normes també les comprova la base de dades.
-- **Cobraments:** què et deu cada professional cada mes (franges fixes i hores soltes), com ha pagat i el número de factura.
-- **Els meus ingressos:** el total de cada mes com a psicòloga, separat per Centre Inspira i consulta privada.
+- **Cobraments:** què et deu cada professional cada mes (franges fixes i hores soltes), com ha pagat i el número de factura. Si cancel·la a temps una reserva ja pagada, tria si vol els diners o deixar-ho com a saldo a favor, que després es pot fer servir per pagar.
+- **Els meus ingressos:** el que t'han pagat els pacients cada mes, separat per Centre Inspira i consulta privada, i la factura que et fa Inspira pel lloguer d'espais (que es compta com a despesa).
 - **Finances:**
   - Resultat de cada mes i punt d'equilibri del centre.
   - Visió de l'any.

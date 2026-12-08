@@ -93,7 +93,7 @@ export function exampleData() {
     hora('ex-5', '2026-11-18', 'D2', '10:00', '12:00', 32),
   ];
   data.payments = { 'b:ex-1': { date: '2026-10-25', method: 'bizum', invoice: '', amount: 32 } };
-  data.monthlyTotals = { '2026-11': { inspira: 1200, privada: 650 } };
+  data.monthlyTotals = { '2026-11': { inspira: 1200, privada: 650, inspiraFee: 360 } };
   return data;
 }
 

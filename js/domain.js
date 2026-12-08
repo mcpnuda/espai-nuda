@@ -361,6 +361,34 @@ export function chargesForMonth(state, ym) {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
+// ---------- Saldo a favor ----------
+
+// De qui és un cobrament ('b:<reserva>' o 'c:<franja fixa>:<aaaa-mm>').
+export function chargeProId(state, chargeId) {
+  const [type, ref] = chargeId.split(':');
+  if (type === 'b') return state.bookings.find(b => b.id === ref)?.proId || null;
+  if (type === 'c') return state.contracts.find(c => c.id === ref)?.proId || null;
+  return null;
+}
+
+// Reserves cancel·lades a temps que ja s'havien pagat. Cada professional tria si vol els diners
+// o deixar-ho com a saldo per a una altra reserva; tu ho apuntes a Cobraments («settled»).
+export const paidCancellations = state => state.bookings
+  .filter(b => b.status === 'cancelada' && !b.lateCancel && state.payments[`b:${b.id}`])
+  .map(b => ({ booking: b, payment: state.payments[`b:${b.id}`] }))
+  .sort((a, b) => (a.booking.date < b.booking.date ? -1 : 1));
+
+// Saldo a favor d'una professional: el que ha deixat com a saldo menys el que ja ha fet servir.
+export function creditFor(state, proId) {
+  let credit = 0;
+  for (const [id, p] of Object.entries(state.payments)) {
+    if (chargeProId(state, id) !== proId) continue;
+    if (p.settled === 'saldo') credit += p.amount || 0;
+    if (p.method === 'saldo') credit -= p.amount || 0;
+  }
+  return Math.round(credit * 100) / 100;
+}
+
 // ---------- Finances ----------
 
 export function subletForMonth(state, ym) {
@@ -386,12 +414,14 @@ export const INCOME_SOURCES = [
   ['inspira', 'Centre Inspira'],
   ['privada', 'Consulta privada'],
 ];
+// A part, la factura que et fa Inspira pel lloguer d'espais (IVA inclòs): és una despesa de la teva consulta.
+export const INSPIRA_FEE = 'inspiraFee';
 export function therapyForMonth(state, ym) {
   const m = state.monthlyTotals[ym] || {};
   const by = Object.fromEntries(INCOME_SOURCES.map(([k]) => [k, Number(m[k]) || 0]));
   // Les versions anteriors guardaven un sol total («amount»): es compta com a consulta privada.
   if (m.amount !== undefined && m.amount !== '' && m.inspira === undefined && m.privada === undefined) by.privada = Number(m.amount) || 0;
-  return { ...by, amount: sum(Object.values(by)) };
+  return { ...by, amount: sum(Object.values(by)), fee: Number(m[INSPIRA_FEE]) || 0 };
 }
 
 // Percentatge de l'IVA de les despeses que pots recuperar (prorrata provisional, any fins al mes).
@@ -461,6 +491,8 @@ export function expensesForMonth(state, ym, prorrata) {
     if (t.itemId || monthKey(t.date) !== ym) continue;
     rows.push({ id: t.id, name: t.name, group: t.group, amount: t.amount, ...splitVat(t.amount, t.vat), planned: 0, real: t.amount, estimated: false, kind: 'puntual', tx: t });
   }
+  const inspira = therapyForMonth(state, ym).fee;
+  if (inspira > 0) rows.push({ id: 'inspira', name: "Factura del Centre Inspira", group: 'consulta', amount: inspira, ...splitVat(inspira, s.vatRate), planned: 0, real: inspira, estimated: false, kind: 'inspira' });
   const fees = cardFeesForMonth(state, ym);
   if (fees > 0) rows.push({ id: 'card', name: 'Comissions de targeta', group: 'centre', amount: fees, base: fees, iva: 0, planned: 0, real: fees, estimated: false, kind: 'auto' });
   return rows.map(r => ({ ...r, deductible: r.iva * prorrata, cost: r.amount - r.iva * prorrata }));

@@ -96,6 +96,7 @@ function MonthView({ state }) {
                       <td>${e.name}
                         ${e.estimated && html` <span class="tag">estimada</span>`}
                         ${e.kind === 'puntual' && html` <span class="tag">puntual</span>`}
+                        ${e.kind === 'inspira' && html`<div class="muted small">L'apuntes a «Els meus ingressos».</div>`}
                         ${e.kind === 'lloguer' && html`<div class="muted small">Base ${eur(state.settings.rent.base)}${state.settings.rent.vatApplies ? ' + IVA' : ''}. La retenció del ${state.settings.rent.retentionPct} % la pagues a Hisenda (model 115).</div>`}
                       </td>
                       <td class="num">${e.planned ? eur(e.planned) : '—'}</td>

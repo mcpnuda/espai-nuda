@@ -3,7 +3,7 @@ import { html, useEffect, useState } from './lib.js';
 import { addMonths, fmtMonth, fromMin, timeSlots, toMin, eur, netOf } from './domain.js';
 
 export const PRO_COLORS = 8;
-export const METHODS = { targeta: 'Targeta', transferencia: 'Transferència', bizum: 'Bizum', efectiu: 'Efectiu' };
+export const METHODS = { targeta: 'Targeta', transferencia: 'Transferència', bizum: 'Bizum', efectiu: 'Efectiu', saldo: 'Saldo a favor' };
 
 export function Modal({ title, onClose, children, footer, wide }) {
   useEffect(() => {

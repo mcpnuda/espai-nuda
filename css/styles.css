@@ -558,3 +558,9 @@ dl.kv dd { margin: 0; }
 
 /* Taula d'ingressos de l'any */
 .income-table td, .income-table th { vertical-align: middle; }
+
+/* Reserves pagades i cancel·lades: què se'n fa */
+.settle-list { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.settle-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.75rem; padding: 0.35rem 0; }
+.settle-list li + li { border-top: 1px solid var(--border); }
+.settle-list .button-row { margin: 0; }

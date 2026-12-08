@@ -2,7 +2,7 @@
 import { html, useState } from '../lib.js';
 import { bookHour, cancelOwnBooking, errorText, update } from '../store.js';
 import {
-  allowedDurations, canCancel, checkBooking, fmtDateLong, fmtDuration, fromMin, hourlyPrice,
+  allowedDurations, canCancel, checkBooking, creditFor, fmtDateLong, fmtDuration, fromMin, hourlyPrice,
   hoursUntil, isPaid, proById, roomAvailable, roomById, sizeLabel, timeSlots, toMin, uid, eur,
 } from '../domain.js';
 import { Badge, ConfirmButton, Field, METHODS, Modal, MoneyInput, Notice, TimeSelect, priceWithNet, toast } from '../ui.js';
@@ -24,11 +24,15 @@ export function ContactBox({ state }) {
 }
 
 // Com s'ha de pagar una reserva. Les instruccions les escriu l'administració a Configuració.
-export function PayInfo({ state }) {
+// Si la professional té saldo a favor (d'una reserva pagada i cancel·lada), també li ho recorda.
+export function PayInfo({ state, proId }) {
   const s = state.settings;
-  return s.payInfo
-    ? html`<div class="pay-info"><strong>Com pagar:</strong> ${s.payInfo}</div>`
-    : html`<div class="pay-info muted">Si no saps com pagar, contacta amb ${s.centreName}.</div>`;
+  const credit = proId ? creditFor(state, proId) : 0;
+  return html`
+    ${s.payInfo
+      ? html`<div class="pay-info"><strong>Com pagar:</strong> ${s.payInfo}</div>`
+      : html`<div class="pay-info muted">Si no saps com pagar, contacta amb ${s.centreName}.</div>`}
+    ${credit > 0 && html`<div class="pay-info"><strong>Tens ${eur(credit)} de saldo a favor.</strong> Si el vols fer servir per pagar, avisa ${s.centreName}.</div>`}`;
 }
 
 // Un professional reserva hores soltes, amb totes les regles aplicades.
@@ -88,7 +92,7 @@ export function ProBookingModal({ state, pro, roomId, date, start, onClose }) {
       ${check.needsContact && html`<${ContactBox} state=${state} />`}
       <${Notice} tone="info" title="S'ha de pagar en el moment de reservar">
         Fins que no la paguis, la reserva no queda confirmada. Pots cancel·lar-la fins a ${s.cancelHours} h abans.
-        <${PayInfo} state=${state} />
+        <${PayInfo} state=${state} proId=${pro.id} />
       <//>
     <//>`;
 }
@@ -126,9 +130,9 @@ export function ProBookingDetail({ state, booking, onClose }) {
           ? html`<${Badge} tone="ok">Pagada · confirmada</${Badge}>`
           : html`<${Badge} tone="warn">Sense pagar</${Badge}> <span class="muted small">encara no està confirmada</span>`}</dd>
       </dl>
-      ${!paid && html`<${Notice} tone="warn">Paga-la com més aviat millor: fins que no la paguis, no queda confirmada.<${PayInfo} state=${state} /><//>`}
+      ${!paid && html`<${Notice} tone="warn">Paga-la com més aviat millor: fins que no la paguis, no queda confirmada.<${PayInfo} state=${state} proId=${booking.proId} /><//>`}
       ${serverError && html`<${Notice} tone="error">${serverError}<//>`}
-      ${cancellable && paid && html`<p class="muted small">Si la cancel·les, ${s.centreName} et retornarà l'import o te'l descomptarà de la propera reserva.</p>`}
+      ${cancellable && paid && html`<p class="muted small">Si la cancel·les, ${s.centreName} et tornarà els diners o, si ho prefereixes, te'ls deixarà com a saldo per a una altra reserva.</p>`}
     <//>`;
 }
 
